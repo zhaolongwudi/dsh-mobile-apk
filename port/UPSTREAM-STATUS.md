@@ -2,17 +2,17 @@
 
 > 本文件由 `port/tools/upstream-watch.mjs` 自动生成并在推送时覆盖，勿手改。
 
-- 巡检时间：**2026-12-01 05:17:54 +08:00**
+- 巡检时间：**2026-12-03 05:05:09 +08:00**
 - 目标仓库：`zhaolongwudi/dsh-mobile-apk@main`（`port/` 目录）
-- 本次结论：**现装体检无 FAIL**，上游有新版 3 个，其中 3 个可否直接升
+- 本次结论：**有 1 个 kit 现装体检 FAIL**，上游有新版 2 个，其中 1 个可否直接升
 
 ## 一、总表
 
 | kit | 本机钉住 | 上游最新 | 上游状态 | 现装体检 | overlay 漂移 | 可移植性 |
 |---|---|---|---|---|---|---|
 | `dsh-memento` | 0.5.30 | — | RETIRED | 跳过 | — | — |
-| `dsh-purge` | 1.7.25 | 1.7.26 | OUTDATED | OK | — | READY |
-| `jet-hub` | 2.39.261128 | 2.41.261130 | OUTDATED | OK | 1 缺 | READY |
+| `dsh-purge` | 1.7.26 | 1.7.26 | CURRENT | OK | — | — |
+| `jet-hub` | 2.41.261130 | 2.42.261201 | OUTDATED | FAIL 1 | 1 缺 | READY |
 | `meow-memory` | 0.33.3 | 0.33.4 | OUTDATED | OK（WARN 4） | 0 缺 | READY |
 
 ## 二、二次复核明细
@@ -23,17 +23,15 @@
 
 ### dsh-purge
 
-- 包：`dsh-purge-community`，本机 `1.7.25`，上游 `1.7.26`（上游 1.7.26 > 本机 1.7.25）
+- 包：`dsh-purge-community`，本机 `1.7.26`，上游 `1.7.26`（与上游一致）
 - 上游仓库最新提交：`a4e6c518` 2026-11-30T14:20:30Z Release 1.7.26: recover reasoning-only responses, NEXT exclusions, migration boundaries
 - 现装体检：rc=0，FAIL 0 / WARN 0
-- 上游试移植：**READY** —— 无补丁（纯载荷型 kit），按包内容与运行时直检；语法/结构测试/真实导入通过
-  - 语法 `lib/index.js`：OK
-  - 真实导入（在 profile 内 import 一次）：PASS EXPORTS 13
 
 ### jet-hub
 
-- 包：`dsh-providers-hub`，本机 `2.39.261128`，上游 `2.41.261130`（上游 2.41.261130 > 本机 2.39.261128）
-- 现装体检：rc=0，FAIL 0 / WARN 0
+- 包：`dsh-providers-hub`，本机 `2.41.261130`，上游 `2.42.261201`（上游 2.42.261201 > 本机 2.41.261130）
+- 现装体检：rc=1，FAIL 1 / WARN 0
+  - 未核销 `FAIL 有声明包与锁版本不符，跑 lockfix`
 - overlay 结构：1 个文件，缺失 1（mobile.css）
 - 上游试移植：**READY** —— 无补丁（纯载荷型 kit），按包内容与运行时直检；语法/结构测试/真实导入通过
   - 语法 `lib/index.js`：OK

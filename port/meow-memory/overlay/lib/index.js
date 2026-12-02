@@ -367,6 +367,7 @@ function trustCommandDefinition() {
 
 // src/db.ts
 var LEVELS = ["soul", "user", "project", "fact", "lesson", "topic", "rules"];
+var SEARCHABLE_LEVELS = ["fact", "lesson", "topic", "rules"];
 var PROJECT_SUBCATEGORIES = ["overview", "structure", "decisions", "quotes", "ops", "todo"];
 var lbl = (key, params) => fillTemplate(keyedValue("labels", key), params);
 function relativeTime(ms) {
@@ -667,6 +668,24 @@ var MemoryDb = class {
       for (const r of rows) out.push({ row: this.fromRow(level, r), level });
     }
     return out;
+  }
+  /** #126 写入侧：命中链路四层（fact/lesson/topic/rules）的活跃条目总数（df 占比分母）。 */
+  activeSearchableCount() {
+    let n = 0;
+    for (const level of SEARCHABLE_LEVELS) {
+      n += this.p(`SELECT COUNT(*) AS c FROM ${level} WHERE status = 'active'`).get()?.c ?? 0;
+    }
+    return n;
+  }
+  /** #126 写入侧：关键词在活跃库中的文档频次（全词匹配：keywords JSON 里带引号定位，
+   *  防子串误计——「测试」不计入「压力测试」）。 */
+  keywordDf(term) {
+    const like = `%"${term.replace(/"/g, "")}"%`;
+    let n = 0;
+    for (const level of SEARCHABLE_LEVELS) {
+      n += this.p(`SELECT COUNT(*) AS c FROM ${level} WHERE status = 'active' AND keywords LIKE ?`).get(like)?.c ?? 0;
+    }
+    return n;
   }
   update(level, id, patch) {
     const sets = [];
@@ -1631,7 +1650,9 @@ var ZH_HIT_STOPWORDS = /* @__PURE__ */ new Set([
   "\u5B83\u4EEC"
 ]);
 function makeHitKeep(stopwords) {
-  return (ts) => ts.filter((t) => t.length >= 2 && !/^\d{1,2}$/.test(t) && !ZH_HIT_STOPWORDS.has(t) && !stopwords.has(t));
+  const expanded = new Set(stopwords);
+  for (const w of stopwords) for (const t of tokenize(w)) expanded.add(t);
+  return (ts) => ts.filter((t) => t.length >= 2 && !/^\d{1,2}$/.test(t) && !ZH_HIT_STOPWORDS.has(t) && !expanded.has(t));
 }
 var PORTER_STEP2 = {
   ational: "ate",
@@ -1801,6 +1822,15 @@ function keywordHitScore(query, docs, opts = {}) {
   const hitKeep = makeHitKeep(new Set(opts.stopwords ?? []));
   const q = hitKeep(tokenize(query));
   if (q.length === 0 || docs.length === 0) return [];
+  const kwTokCache = /* @__PURE__ */ new Map();
+  const kwTokensOf = (k2) => {
+    let ts = kwTokCache.get(k2);
+    if (ts === void 0) {
+      ts = hitKeep(tokenize(k2));
+      kwTokCache.set(k2, ts);
+    }
+    return ts;
+  };
   const qTf = /* @__PURE__ */ new Map();
   for (const t of q) qTf.set(t, (qTf.get(t) ?? 0) + 1);
   const n = docs.length;
@@ -1833,13 +1863,25 @@ function keywordHitScore(query, docs, opts = {}) {
   for (let di = 0; di < docs.length; di++) {
     if (raw[di] <= 0) continue;
     let overlap = 0;
-    let onlyToken = "";
+    let anyLong = false;
     for (const t of qTf.keys()) if (tf[di].has(t)) {
       overlap++;
-      onlyToken = t;
+      if (t.length >= 3) anyLong = true;
     }
-    const strongSingle = onlyToken.length >= 3 || (docs[di].keywords ?? []).includes(onlyToken);
-    if (overlap < 2 && !strongSingle) continue;
+    const kws = docs[di].keywords ?? [];
+    let pass;
+    if (kws.length > 0) {
+      let kwHit = 0;
+      for (const k2 of kws) {
+        const ts = kwTokensOf(k2);
+        if (ts.length === 0) continue;
+        if (ts.some((t) => qTf.has(t))) kwHit++;
+      }
+      pass = kwHit >= 2 || anyLong;
+    } else {
+      pass = overlap >= 2 || anyLong;
+    }
+    if (!pass) continue;
     const len = docToks[di].length;
     const coverage = len > 0 ? overlap / Math.min(len, qLen) : 0;
     let w = 1;
@@ -2664,17 +2706,19 @@ function rememberTool(dir, privacy) {
           level: { type: "string" },
           merged: { type: "boolean" },
           keywords: { type: "array", items: { type: "string" }, description: T("memory_remember.out.keywords") },
-          project: { type: "string", description: T("memory_remember.out.project") }
+          project: { type: "string", description: T("memory_remember.out.project") },
+          dfHint: { type: "string", description: "\u9AD8\u9891\u8BCD\u63D0\u9192\uFF08#126 \u5199\u5165\u4FA7\uFF09\uFF1A\u5173\u952E\u8BCD\u5728\u6D3B\u8DC3\u5E93\u4E2D\u5360\u6BD4\u8FC7\u9AD8\u65F6\u7684\u6539\u8BCD\u5EFA\u8BAE" }
         }
       },
       render: (_args, value) => {
         const v = value;
         const kw = Array.isArray(v.keywords) && v.keywords.length > 0 ? `\u5173\u952E\u8BCD\uFF1A${v.keywords.join(" / ")}\u3002` : "";
         const proj = typeof v.project === "string" ? `\u9879\u76EE\uFF1A${v.project}\u3002` : "";
+        const hint = typeof v.dfHint === "string" ? ` ${v.dfHint}` : "";
         const head = v.merged ? "\u2705 \u5DF2\u5408\u5E76\u5230\u5DF2\u6709\u6761\u76EE" : "\u2705 \u8BB0\u5FC6\u5DF2\u5199\u5165";
         return [{
           type: "text",
-          text: `${head}\uFF08${String(v.level ?? "fact")}${typeof v.id === "string" ? `\uFF0Cid=${v.id}` : ""}\uFF09\u3002${proj}${kw}\u65E0\u9700\u91CD\u590D\u8C03\u7528\u672C\u5DE5\u5177\u3002`
+          text: `${head}\uFF08${String(v.level ?? "fact")}${typeof v.id === "string" ? `\uFF0Cid=${v.id}` : ""}\uFF09\u3002${proj}${kw}\u65E0\u9700\u91CD\u590D\u8C03\u7528\u672C\u5DE5\u5177\u3002${hint}`
         }];
       }
     },
@@ -2708,6 +2752,17 @@ function rememberTool(dir, privacy) {
       const db = getDb(workspace, dir);
       const source_session = sessionIdOf(exec);
       if (project && !isGlobalProject(project) && !project.includes(",")) setCurrentProject(workspace, source_session ?? "unknown", project, dir);
+      let dfHint = "";
+      try {
+        const total = db.activeSearchableCount();
+        if (total >= 50) {
+          const hot = keywords.map((k) => ({ k, df: db.keywordDf(k) })).filter((x) => x.df / total >= 0.03).sort((a, b) => b.df - a.df);
+          if (hot.length > 0) {
+            dfHint = `\u26A0\uFE0F \u5173\u952E\u8BCD\u300C${hot.slice(0, 3).map((x) => `${x.k}\uFF08\u5E93\u5185 ${Math.round(x.df / total * 100)}%\uFF09`).join("\u3001")}\u300D\u8FC7\u4E8E\u901A\u7528\uFF0C\u547D\u4E2D\u6CE8\u5165\u5BB9\u6613\u5B57\u9762\u649E\u8F66\uFF0C\u5EFA\u8BAE\u6539\u7528\u66F4\u5177\u4F53\u7684\u8BCD\u3002`;
+          }
+        }
+      } catch {
+      }
       const editCtx = editContextOf(exec, workspace, dir);
       const existing = db.list(level, { status: "active" });
       let merged;
@@ -2737,6 +2792,7 @@ function rememberTool(dir, privacy) {
           level,
           merged: true,
           keywords: after?.keywords ?? merged.keywords,
+          ...dfHint ? { dfHint } : {},
           ...after?.project ? { project: after.project } : {}
         };
       }
@@ -2760,6 +2816,7 @@ function rememberTool(dir, privacy) {
         level,
         merged: false,
         keywords: row.keywords,
+        ...dfHint ? { dfHint } : {},
         ...row.project ? { project: row.project } : {}
       };
     },
