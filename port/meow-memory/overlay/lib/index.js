@@ -1055,6 +1055,9 @@ var CONFIG_DEFAULTS = {
   /** 首轮画像条数上限（soul+user 合并池按 importance→新近度截 top N；0=全量）。 */
   profileMax: 0,
   reflect: true,
+  /** #127：上下文压缩落地后是否重新注入记忆块（默认开）。关闭 = 第三方高频压缩插件
+   *  的止损旋钮；代价是官方大压缩压掉记忆块后也不再补（设置页 hint 写明）。 */
+  reinject: true,
   reflectTurns: 7,
   autoMigrate: true,
   /** 全局目录选择：''=默认（平台用户主目录）；预设标记或绝对路径见 home-dir.ts。
@@ -3429,13 +3432,13 @@ function collectDreamRounds(db, sessionId, workspace, dir = ".dsh-meow", rulesRe
   const atomic = [];
   const topic = [];
   for (const level of ["project", "fact", "lesson", "rules", "soul", "user"]) {
-    for (const r of db.list(level)) {
+    for (const r of db.list(level, { status: "active" })) {
       if (!(r.source_session === sessionId || seen.has(r.id))) continue;
       if (level === "rules" && rulesReviewDays > 0 && Date.now() - r.updated_at > rulesReviewDays * 864e5) continue;
       atomic.push(r);
     }
   }
-  for (const r of db.list("topic")) {
+  for (const r of db.list("topic", { status: "active" })) {
     if (r.source_session === sessionId || seen.has(r.id)) topic.push(r);
   }
   const rounds = [];
@@ -4498,6 +4501,11 @@ var config = z.object({
   reflect: z.boolean().default(true),
   /** 单任务内连续工具 step 达到该值才在结束时触发反思（用户拍板：react ≥7 轮）。 */
   reflectTurns: z.number().min(1).max(50).default(7),
+  /** #127：上下文压缩（compaction）落地后是否重新注入长期记忆块。默认开；关闭 = 压缩
+   *  后不再补注入——第三方高频压缩插件（少量多次切刀，每刀都触发一次全量重注入）的
+   *  止损旋钮。代价：官方大压缩把已注入记忆块压掉后也不会再补（#113 的反面），设置页
+   *  hint 已写明。 */
+  reinject: z.boolean().default(true),
   /** 首次打开库时自动迁移旧 PROJECT.md。 */
   autoMigrate: z.boolean().default(true),
   /** prompt 语言（prompts/<lang>/ 语言包目录名）：决定注入/反思/dream 文案、工具
@@ -4572,6 +4580,7 @@ function validateConfigUserLayer(value) {
   reqNum("titleMax");
   reqNum("profileMax");
   reqBool("reflect");
+  reqBool("reinject");
   reqNum("reflectTurns");
   reqBool("autoMigrate");
   reqStr("promptLang");
@@ -4676,6 +4685,7 @@ function resolveConfig(config2) {
     // 手编 settings.yaml 不经 zod/设置页校验——这里兜底防御（非有限数字/负数回落全量）。
     profileMax: typeof c.profileMax === "number" && Number.isFinite(c.profileMax) ? Math.max(0, Math.round(c.profileMax)) : 0,
     reflect: c.reflect ?? true,
+    reinject: c.reinject ?? true,
     reflectTurns: c.reflectTurns ?? 7,
     autoMigrate: c.autoMigrate ?? true,
     promptLang: typeof c.promptLang === "string" && c.promptLang.trim() ? c.promptLang.trim() : void 0,
@@ -4830,7 +4840,7 @@ function installSettingsSectionCompat(settingsCtx, ownerCtx, ns, schema, entry, 
   });
 }
 var SETTINGS_SOURCE_WAIT_MS = 250;
-var LIVE_CONFIG_KEYS = ["hitTopK", "hitStopwords", "titleMax", "reflect", "reflectTurns", "autoMigrate", "promptLang", "disabledWorkspaces"];
+var LIVE_CONFIG_KEYS = ["hitTopK", "hitStopwords", "titleMax", "reflect", "reinject", "reflectTurns", "autoMigrate", "promptLang", "disabledWorkspaces"];
 var LIVE_DREAM_KEYS = ["enabled", "idleMinutes", "suppressWindows", "suppressLeadMinutes", "checkMinutes", "timeZone", "rulesReviewDays"];
 function workspaceDisabledMatch(list, ws) {
   const n = normalizeWorkspacePath(ws);
@@ -5297,7 +5307,7 @@ ${e.stack ?? ""}` : String(e)}
     }
     if (t === "compaction/end") {
       const err = event.data?.error;
-      if ((err === void 0 || err === null || err === "") && typeof sid === "string" && typeof cwd === "string") {
+      if (resolved.reinject && (err === void 0 || err === null || err === "") && typeof sid === "string" && typeof cwd === "string") {
         markReinjectPending(cwd, sid, resolved.projectDir);
         ctx.logger.info(`meow-memory: compaction finished, memory re-injection armed for session ${shortSessionId(sid)}`);
       }

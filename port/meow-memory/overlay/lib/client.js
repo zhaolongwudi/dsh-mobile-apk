@@ -124,6 +124,8 @@ var en = {
   "settings.field.profileMax.hint": "Caps the combined number of soul + user entries injected on the first turn: both layers are ranked by importance, then by update time (newest first), keeping the top N; 0 = unlimited (default). The design-principles section is unaffected; trimmed entries stay reachable via memory_search (pass level explicitly)",
   "settings.field.reflect.label": "Automatic reflection",
   "settings.field.reflect.hint": "Review memory automatically after a task ends",
+  "settings.field.reinject.label": "Re-inject memory after compaction",
+  "settings.field.reinject.hint": "Re-injects the long-term memory block after context compaction lands. Turn off to stop the bleeding when a third-party compactor cuts frequently (each cut triggered one full re-injection); note that a large official compaction will then also no longer restore the block",
   "settings.field.reflectTurns.label": "Reflection trigger turns",
   "settings.field.reflectTurns.hint": "Consecutive tool steps inside one task needed to trigger at the end",
   "settings.field.privacyEnabled.label": "Privacy preference",
@@ -235,6 +237,8 @@ var zh = {
   "settings.field.profileMax.hint": "\u9996\u8F6E\u6CE8\u5165\u7684\u3010\u5173\u4E8E\u4F60\u3011+\u3010\u5173\u4E8Euser\u3011\u5408\u8BA1\u6761\u6570\u4E0A\u9650\uFF1A\u4E24\u5C42\u5408\u5E76\u6309\u91CD\u8981\u6027\u3001\u540C\u91CD\u8981\u6027\u6309\u66F4\u65B0\u65F6\u95F4\u65B0\u2192\u65E7\u6392\u5E8F\u53D6\u524D N \u6761\uFF1B0=\u5168\u91CF\uFF08\u9ED8\u8BA4\uFF09\u3002\u8BBE\u8BA1\u539F\u5219\u533A\u4E0D\u53D7\u5F71\u54CD\uFF1B\u88AB\u622A\u6761\u76EE\u4ECD\u53EF\u7528 memory_search \u68C0\u7D22\uFF08\u663E\u5F0F\u4F20 level\uFF09",
   "settings.field.reflect.label": "\u81EA\u52A8\u53CD\u601D",
   "settings.field.reflect.hint": "\u4EFB\u52A1\u7ED3\u675F\u540E\u81EA\u52A8\u56DE\u987E\u8BB0\u5FC6",
+  "settings.field.reinject.label": "\u538B\u7F29\u540E\u91CD\u65B0\u6CE8\u5165\u8BB0\u5FC6",
+  "settings.field.reinject.hint": "\u4E0A\u4E0B\u6587\u538B\u7F29\u843D\u5730\u540E\u91CD\u65B0\u6CE8\u5165\u957F\u671F\u8BB0\u5FC6\u5757\u3002\u88C5\u4E86\u7B2C\u4E09\u65B9\u538B\u7F29\u63D2\u4EF6\uFF08\u5C11\u91CF\u591A\u6B21\u5207\u5200\uFF0C\u6BCF\u5200\u90FD\u89E6\u53D1\u4E00\u6B21\u91CD\u6CE8\u5165\uFF09\u7684\u7528\u6237\u5EFA\u8BAE\u5173\u95ED\u6B62\u635F\uFF1B\u4EE3\u4EF7\u662F\u5B98\u65B9\u5927\u538B\u7F29\u628A\u8BB0\u5FC6\u5757\u538B\u6389\u540E\u4E5F\u4E0D\u4F1A\u518D\u8865",
   "settings.field.reflectTurns.label": "\u53CD\u601D\u89E6\u53D1\u8F6E\u6570",
   "settings.field.reflectTurns.hint": "\u5355\u4EFB\u52A1\u5185\u8FDE\u7EED\u5DE5\u5177\u6B65\u8FBE\u5230\u8BE5\u503C\u624D\u5728\u7ED3\u675F\u65F6\u89E6\u53D1",
   "settings.field.privacyEnabled.label": "\u9690\u79C1\u503E\u5411",
@@ -346,6 +350,8 @@ var ptBr = {
   "settings.field.profileMax.hint": "Limita o n\xFAmero combinado de entradas de soul + user injetadas na primeira rodada: as duas camadas s\xE3o ordenadas por import\xE2ncia e, em caso de empate, pela hora de atualiza\xE7\xE3o (mais recente primeiro), mantendo as N primeiras; 0 = ilimitado (padr\xE3o). A se\xE7\xE3o de princ\xEDpios de design n\xE3o \xE9 afetada; entradas cortadas continuam acess\xEDveis via memory_search (informe level explicitamente)",
   "settings.field.reflect.label": "Reflex\xE3o autom\xE1tica",
   "settings.field.reflect.hint": "Revisa a mem\xF3ria automaticamente quando a tarefa termina",
+  "settings.field.reinject.label": "Reinjetar mem\xF3ria ap\xF3s compacta\xE7\xE3o",
+  "settings.field.reinject.hint": "Reinjeta o bloco de mem\xF3ria de longo prazo depois que a compacta\xE7\xE3o do contexto \xE9 aplicada. Desative para conter o desperd\xEDcio quando um compactador de terceiros corta com frequ\xEAncia (cada corte disparava uma reinje\xE7\xE3o completa); note que uma compacta\xE7\xE3o grande oficial tamb\xE9m n\xE3o restaurar\xE1 mais o bloco",
   "settings.field.reflectTurns.label": "Rodadas para disparar a reflex\xE3o",
   "settings.field.reflectTurns.hint": "Passos de ferramenta seguidos dentro de uma tarefa para disparar no fim",
   "settings.field.privacyEnabled.label": "Prefer\xEAncia de privacidade",
@@ -673,6 +679,8 @@ var UI_KEYS = [
   "settings.field.profileMax.hint",
   "settings.field.reflect.label",
   "settings.field.reflect.hint",
+  "settings.field.reinject.label",
+  "settings.field.reinject.hint",
   "settings.field.reflectTurns.label",
   "settings.field.reflectTurns.hint",
   "settings.field.privacyEnabled.label",
@@ -1975,6 +1983,9 @@ var CONFIG_DEFAULTS = {
   /** 首轮画像条数上限（soul+user 合并池按 importance→新近度截 top N；0=全量）。 */
   profileMax: 0,
   reflect: true,
+  /** #127：上下文压缩落地后是否重新注入记忆块（默认开）。关闭 = 第三方高频压缩插件
+   *  的止损旋钮；代价是官方大压缩压掉记忆块后也不再补（设置页 hint 写明）。 */
+  reinject: true,
   reflectTurns: 7,
   autoMigrate: true,
   /** 全局目录选择：''=默认（平台用户主目录）；预设标记或绝对路径见 home-dir.ts。
@@ -2080,6 +2091,7 @@ var FIELDS = [
     title: "settings.group.reflect",
     fields: [
       { key: "reflect", label: "settings.field.reflect.label", type: "bool", hint: "settings.field.reflect.hint" },
+      { key: "reinject", label: "settings.field.reinject.label", type: "bool", hint: "settings.field.reinject.hint" },
       { key: "reflectTurns", label: "settings.field.reflectTurns.label", type: "num", hint: "settings.field.reflectTurns.hint" }
     ]
   },
@@ -2306,7 +2318,8 @@ function MemorySettingsSection(props) {
   const renderField = (spec) => {
     const raw = fieldValue(snap.value, spec);
     const def = factoryDefaultOf(spec);
-    const overridden = def === void 0 ? inUserLayer(snap.user, spec) : !jsonEqual(raw, def);
+    const eqRaw = raw === void 0 || raw === null ? def : raw;
+    const overridden = def === void 0 ? inUserLayer(snap.user, spec) : !jsonEqual(eqRaw, def);
     const isSuppress = spec.sub === "dream" && spec.key === "suppressWindows";
     const editingSuppress = isSuppress && suppressText !== null;
     const mirrorText = typeof raw === "string" ? raw : spec.type === "num" && typeof raw === "number" ? String(raw) : "";

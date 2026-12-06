@@ -1,7 +1,7 @@
 {
   "kit": "meow-memory",
   "package": "meow-memory",
-  "version": "0.33.4",
+  "version": "0.33.6",
   "license": "MIT",
   "replaces": "dsh-memento",
   "installedAt": "2026-11-14T21:35:53.887Z",
@@ -14,12 +14,12 @@
     "runtimeDependencies": 0
   },
   "source": {
-    "registry": "https://registry.npmjs.org/meow-memory/-/meow-memory-0.33.4.tgz",
-    "integrity": "sha512-Ja3W1O0GMr1NHhqgObVpAfolbmf1j5gpGfS7mqhr5SUtTJFOF5hQsDmdSPhEaFs6AQS0QpC7eVyRswZhlrAsNQ==",
-    "shasum": "8529095d6ef3544ac056c4efdce58257f55a16a1",
+    "registry": "https://registry.npmjs.org/meow-memory/-/meow-memory-0.33.6.tgz",
+    "integrity": "sha512-UJtiHjx2WCZq4a2hmZHKmTAKr+w477Q4dtt1JxxrmsyVCF/9/inLQzOPfGyKO7WqHR3wStEh+h/whfZGEQdjhA==",
+    "shasum": "9230b160425fc50fcd505fc7e8cf816df02323d0",
     "repo": "https://github.com/Phant0Meow/dsh-meow-memory",
-    "offlineTarball": "pkg/meow-memory-0.33.4.tgz",
-    "offlineSha256": "df82274b2224f958891aac7f9a6d4075e39abe7e231e9799679f7c809963cb84"
+    "offlineTarball": "pkg/meow-memory-0.33.6.tgz",
+    "offlineSha256": "3aa749b8745f1cb3cdaef39abbd117638073215919500b0943b4c29b812a7b1f"
   },
   "landing": {
     "package": "$DSH_HOME/profiles/web/node_modules/meow-memory",
@@ -95,5 +95,5 @@
     "hotReload": "配置层（cordis.patch.yml）用 plugin_manager disable→enable 当场生效；代码层（node_modules）需重启（ESM 缓存 + 宿主 no-hmr）",
     "incident20261112": "记忆库漂移事故已修复：主库 32 条（24 条原有 + 8 条抢救），嵌套库差集核对无缺失后清理，冷备在 $DSH_HOME/fix-backup-*/"
   },
-  "verifiedAt": "2026-12-02T21:05:45.718Z"
+  "verifiedAt": "2026-12-06T21:32:03.119Z"
 }
