@@ -2,9 +2,9 @@
 
 > 本文件由 `port/tools/upstream-watch.mjs` 自动生成并在推送时覆盖，勿手改。
 
-- 巡检时间：**2026-12-07 05:30:37 +08:00**
+- 巡检时间：**2026-12-09 18:17:46 +08:00**
 - 目标仓库：`zhaolongwudi/dsh-mobile-apk@main`（`port/` 目录）
-- 本次结论：**有 1 个 kit 现装体检 FAIL**，上游有新版 2 个，其中 1 个可否直接升
+- 本次结论：**现装体检无 FAIL**，上游有新版 1 个，其中 1 个可否直接升
 
 ## 一、总表
 
@@ -12,8 +12,8 @@
 |---|---|---|---|---|---|---|
 | `dsh-memento` | 0.5.30 | — | RETIRED | 跳过 | — | — |
 | `dsh-purge` | 1.7.26 | 1.7.26 | CURRENT | OK | — | — |
-| `jet-hub` | 2.44.261204 | 2.46.261206 | OUTDATED | FAIL 1 | 1 缺 | READY |
-| `meow-memory` | 0.33.4 | 0.33.6 | OUTDATED | OK（WARN 4） | 0 缺 | READY |
+| `jet-hub` | 2.44.261204 | 2.48.261208 | OUTDATED | OK | 1 缺 | READY |
+| `meow-memory` | 0.33.6 | 0.33.6 | CURRENT | OK（WARN 4） | 0 缺 | — |
 
 ## 二、二次复核明细
 
@@ -29,9 +29,8 @@
 
 ### jet-hub
 
-- 包：`dsh-providers-hub`，本机 `2.44.261204`，上游 `2.46.261206`（上游 2.46.261206 > 本机 2.44.261204）
-- 现装体检：rc=1，FAIL 1 / WARN 0
-  - 未核销 `FAIL 有声明包与锁版本不符，跑 lockfix`
+- 包：`dsh-providers-hub`，本机 `2.44.261204`，上游 `2.48.261208`（上游 2.48.261208 > 本机 2.44.261204）
+- 现装体检：rc=0，FAIL 0 / WARN 0
 - overlay 结构：1 个文件，缺失 1（mobile.css）
 - 上游试移植：**READY** —— 无补丁（纯载荷型 kit），按包内容与运行时直检；语法/结构测试/真实导入通过
   - 语法 `lib/index.js`：OK
@@ -39,16 +38,10 @@
 
 ### meow-memory
 
-- 包：`meow-memory`，本机 `0.33.4`，上游 `0.33.6`（上游 0.33.6 > 本机 0.33.4）
+- 包：`meow-memory`，本机 `0.33.6`，上游 `0.33.6`（与上游一致）
 - 上游仓库最新提交：`1c49db2b` 2026-12-04T17:37:31Z chore: release 0.33.6 — #127 压缩后重注入开关（reinject 默认开/热生效）
 - 现装体检：rc=0，FAIL 0 / WARN 4 / 共 27 项
 - overlay 结构：2 个文件，缺失 0
-- 上游试移植：**READY** —— 补丁 3/3 全部可应用；语法/结构测试/真实导入通过
-  - 已可应用：01-settings-responsive-and-pickers.patch, 02-projectdir-guard.patch, 03-picker-scope-homeDir-only.patch
-  - 语法 `lib/index.js`：OK
-  - 语法 `lib/client.js`：OK
-  - 结构测试：PASS E④ 回退值是相对名 .dsh-meow | E④ 回退时响亮报错而非静默 | E④ 上游旧的裸默认值写法已移除 | 结论 PASS 33/33 全通过
-  - 真实导入（在 profile 内 import 一次）：PASS EXPORTS 125
 
 ## 三、复查口径
 
