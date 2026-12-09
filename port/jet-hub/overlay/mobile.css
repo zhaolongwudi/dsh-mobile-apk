@@ -1,0 +1,263 @@
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Jet Hub 移动端适配层（port overlay，2026-11-21）
+   ───────────────────────────────────────────────────────────────────────────
+   【为什么是追加而不是改上游】
+   上游 jet-hub 的窄屏适配只覆盖了 .dim-jh-globalStat / .dim-jh-layout(rail) /
+   .dim-jh-badgePop 三处。账号管理页头那一整排操作按钮（一键领取积分 / 重测
+   所有 / 重置所有 / 模型 / 新建账号 / 刷新积分）**完全没有窄屏规则**，于是
+   在手机上：
+
+     ① .dim-jh-panelHead > .dim-jh-headerActions 带 justify-content: flex-end
+        + margin-left: auto，按钮被推到最右，与左侧排序提示挤成两层，右边缘
+        还对不齐（截图实证：按钮行整体偏右、行尾留白不均）；
+     ② .dim-jh-btn 是 padding 4px 12px + white-space: nowrap，6 个按钮总宽
+        在 ~400px 视口下必然折行，且折行后仍保持 flex-end ⇒ 第二行右对齐、
+        第一行右对齐，视觉上像「错位的两段」；
+     ③ 账号卡片 .dim-jh-accountActions 是 flex-wrap: nowrap 且 justify-end，
+        窄屏下末尾按钮被裁掉或溢出。
+
+   本层只做「窄屏重排」，不改任何桌面端取值 —— 所有规则都在 max-width: 720px
+   媒体查询内，桌面完全不受影响。上游升级时本文件原样重铺即可。
+
+   ⚠️ 本文件被内联进 jet-hub.js 的 STYLES 模板字符串末尾，因此**绝不能出现
+   反引号**（会提前闭合模板，esbuild/patch 当场报错），也**不能出现美元花括号
+   加变量的插值写法**（同样会提前触发插值）。
+   ⚠️ 全部颜色走 var(--dsw-alias-*, 回退值)，不裸写语义色 —— 这是上游
+   jet-hub-styles-theme-tokens.spec.ts 立的红线，裸写会让主题切换时失配。
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+@media (max-width: 720px) {
+  /* ── ① 账号管理页头：按钮组转为「整行铺满、左对齐、可换行」 ──
+     去掉 margin-left: auto（那是在宽屏里把按钮顶到右边用的），窄屏下它会让
+     按钮组只占内容宽、左侧留一大片空白；justify-content 改 flex-start 让
+     折行后的第二行与第一行左边缘对齐（原来 flex-end 是两行各自右对齐，
+     折行时看起来像错位）。 */
+  .dim-jh-panelHead > .dim-jh-headerActions {
+    justify-content: flex-start;
+    margin-left: 0;
+    flex: 1 0 100%;
+    gap: 6px;
+  }
+
+  /* 页头本身压缩留白，把纵向空间让给账号列表（手机上一屏能多看半张卡）。 */
+  .dim-jh-panelHead { gap: 8px; margin-bottom: 12px; }
+  .dim-jh-panelTitle { font-size: 15px; line-height: 22px; }
+
+  /* ── ② 按钮：触摸目标放大到 32px 高，横向内边距收窄以容纳更多个 ──
+     32px 是手指可点下限（Material/Apple 建议 32~44，这里取偏保守的 32，
+     因为一排要塞 5~6 个；高度靠 line-height 撑，不改 font-size 以保持
+     文字与原设计同一档）。padding 左右 10px 比原来的 12px 省 4px/个，
+     6 个共省 24px —— 刚好让「一键领取积分 + 成长任务」这种长文案少折一行。 */
+  .dim-jh-btn {
+    padding: 6px 10px;
+    line-height: 20px;
+    border-radius: 10px;
+  }
+
+  /* 图标+文字按钮在窄屏只留图标会认不出（模型/永久积分两个尤其），
+     故保持 emoji/svg 与文字同时可见，只把间距收紧。 */
+  .dim-jh-iconTextBtn { gap: 4px; }
+
+  /* ── ③ 账号卡片动作行：允许换行，避免末尾按钮被裁 ──
+     上游是 nowrap + flex-end（见 .dim-jh-accountActions）。窄屏下 when
+     provider 有 5 个动作（重测/重置/永久积分/停用/删除）时必然溢出。
+     改成 wrap + flex-start，并把行距压到 6px。 */
+  .dim-jh-accountActions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 6px;
+    margin-top: 10px;
+    padding-top: 8px;
+  }
+
+  /* 卡片内边距收一档：手机上 16px 左右边距吃掉近 1/8 可用宽度。 */
+  .dim-jh-accountCard { padding: 12px 12px; border-radius: 12px; }
+
+  /* ── ④ 卡片元信息行：标签列 52px 太窄，「凭证」这类两字标签会挤，
+     而 64px 又浪费 —— 取 56px 并把行距略微放开，避免 12px 字在两行
+     相邻时贴在一起（截图中「凭证 / 有效期 / 积分」三行确实偏挤）。 ── */
+  .dim-jh-metaRow {
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 6px;
+  }
+  .dim-jh-accountMeta { gap: 4px; margin-top: 6px; }
+
+  /* ── ⑤ 弹窗：手机上贴边铺满，圆角与内边距收一档 ──
+     上游 .dim-jh-modalOverlay 已带 padding: 24px，窄屏下这 48px 白边
+     纯浪费；收到 12px 并把弹窗最大高度提到 dvh（移动端地址栏收放会让
+     vh 与真实可视高脱节，100dvh 才是当前可视高度）。 */
+  .dim-jh-modalOverlay { padding: 12px; }
+  .dim-jh-modal {
+    width: 100%;
+    padding: 16px 14px;
+    border-radius: 12px;
+    max-height: calc(100dvh - 24px);
+  }
+  .dim-jh-modal--ledger { max-height: calc(100dvh - 24px); }
+  .dim-jh-modalHead { gap: 8px; }
+  .dim-jh-modalTitle { font-size: 14px; line-height: 20px; }
+
+  /* ── ⑥ 全局页头（顶部那排：签到 / 网关 / 用量 / 设置）保持居中，
+     但把触摸目标与间距按手机调一档。这条**不能**跟着 ① 走，因为
+     上游刻意让两个页头共用 .dim-jh-headerActions、对齐方式不同
+     （见上游 .dim-jh-headerActions 段落的长注释）。 ── */
+  .dim-jh-header .dim-jh-headerActions,
+  .dim-jh-headerActions:not(.dim-jh-panelHead > .dim-jh-headerActions) {
+    justify-content: center;
+    gap: 6px;
+  }
+
+  /* 统计带（总积分 / 剩余积分 / 账号数量）：手机上两列更易读，
+     三格挤在一行时数值会被截断。 */
+  .dim-jh-globalStat { flex: 1 1 140px; min-width: 0; }
+}
+
+/* ── 超窄屏（小屏手机横竖切换、分屏半宽）：按钮文字仍会溢出，
+   此时允许按钮组横向滚动而不是逐字折行 —— 折行会让页头高度无限增长，
+   把账号列表挤没。 ── */
+@media (max-width: 400px) {
+  .dim-jh-panelHead > .dim-jh-headerActions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .dim-jh-panelHead > .dim-jh-headerActions::-webkit-scrollbar { display: none; }
+  /* nowrap + 可滚动时按钮不能被压缩，否则文字会被压成竖排。 */
+  .dim-jh-panelHead > .dim-jh-headerActions > * { flex: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   追加段（2026-11-21 第二轮，用户截图圈选两处）
+   ───────────────────────────────────────────────────────────────────────────
+   用户第一次圈的是「左侧供应商栏横向条压在账号数量卡片上」，第二次圈的是
+   「输入框上方的积分胶囊弹层」。两处都在上游的窄屏适配里做坏了，本段修它们。
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── ⑦ 积分胶囊弹层（.dim-jh-badgePop）：三条真实缺陷 ──
+
+   实测（400x869 视口，弹层直接挂 body）：
+     transform = matrix(1, 0, 0, 1, -192, 0)
+     left      = 8px
+     rect.left = -184
+   ⇒ 上游窄屏规则把定位改成 left:8px/right:8px 的「贴边 fixed」，
+   却**没有清掉基础规则里的 left:50% + transform: translateX(-50%)**。
+   两者叠加：先按 left:8px 摆到左边，再被 translateX(-50% = -192px) 整体
+   左推 ⇒ 左边伸出屏幕 184px、右边空出一大片。这就是截图里那个歪在左下角、
+   被裁掉一半的形状。
+
+   修复三件事，缺任一件都还是坏的：
+     ① 清掉 transform（否则 left 再准也白搭）；
+     ② 用 !important 对齐上游那条规则 —— 它是 !important，普通声明压不住；
+     ③ bottom 不再死信 --dsh-composer-height 的 152px 回退值：实测该变量在本机
+        是**空字符串**（宿主没定义），而输入框实际高 148px ⇒ 回退值偏大 4px，
+        弹层底边压进输入框本体。改用 152px 与实测 148px 的较小者思路：
+        直接锚在 safe-area + 148px，并把弹层高度限制在「输入框上沿到视口顶」之内。
+
+   ⚠️ 还必须把 display 打开时的高度算进去：max-height 用 100dvh 减得太多会
+   让长列表被压成一条缝（原注释里 vh=120 的老坑），这里给足上限并保留滚动。 */
+@media (max-width: 720px) {
+  .dim-jh-badgePop {
+    /* ① 关键：清掉基础规则的居中位移，否则贴边定位被整体左推 */
+    transform: none !important;
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    max-width: none !important;
+    /* ③ 输入框实测 148px；宿主未定义 --dsh-composer-height 时取这个真值 */
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 148px) !important;
+    /* 上限 = 视口高 - 输入框 - 上下留白，下限兜住极矮视口（老坑） */
+    max-height: max(140px, calc(100dvh - 180px)) !important;
+    border-radius: 12px;
+  }
+}
+
+/* ── ⑧ 左侧供应商栏（.dim-jh-rail）窄屏下的遮挡与裁切 ──
+
+   实测现象（截图）：横向条整块压在「账号数量」统计卡上，最左的「渠道」被裁掉
+   半截，供应商行与底部「签到/网关/用量/设置」挤成两行贴在一起。
+
+   根因三条：
+     a) .dim-jh-rail 在 720px 断点被改成 flex-direction: row + overflow: hidden
+        且**没有 z-index**，而它后面的 .dim-jh-globalStats 有 margin 但没 margin-top
+        隔离 ⇒ 两者在视觉上重叠（rail 是 flex: none，不参与 layout 流式间隔）；
+     b) overflow: hidden 把 .dim-jh-railScroll 里第一个 provider 按钮的左边圆角
+        切掉（截图「渠道」缺字）；
+     c) 供应商行与 .dim-jh-railActions 之间没有分隔，读成一团。
+
+   修复：给 rail 建立自己的堆叠与间距、把横向滚动条内缩出左右 2px 呼吸位、
+   给底部操作行加一条分隔线。 */
+@media (max-width: 720px) {
+  .dim-jh-rail {
+    position: relative;
+    z-index: 1;
+    /* 与下方统计带拉开距离，避免视觉上压住卡片 */
+    margin-bottom: 6px;
+    /* 上下留白对称，底部操作行不再贴死 */
+    padding: 8px 10px 6px;
+  }
+  /* 横向滚动条：左右各留 2px，首个按钮的圆角不被切 */
+  .dim-jh-railScroll { padding: 0 2px; }
+  /* 底部操作行（签到 / 网关 / 用量 / 设置）：加一条分隔线，与供应商行分开 */
+  .dim-jh-railActions {
+    border-top: 1px solid var(--dsw-alias-border-l2, #eef0f3);
+    padding-top: 6px;
+    margin-top: 2px;
+  }
+  /* 统计带与 rail 之间的呼吸位（rail 已在上面给了 margin-bottom，
+     这里再给 stats 一点上边距，双保险） */
+  .dim-jh-globalStats { margin-top: 0; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   追加段（2026-11-21 第三轮）：供应商栏宽度分配
+   ───────────────────────────────────────────────────────────────────────────
+   实测（400px 视口，插件页）：
+     .dim-jh-rail        w=352  flex-direction: row
+     .dim-jh-railScroll  w=100  scrollWidth=5394   ← 供应商按钮全排到 5394px
+     .dim-jh-railActions w=224  flex: none
+   根因：上游窄屏把 rail 改成 row，让「供应商横向条」与「签到/网关/用量/设置」
+   抢同一行宽度。railActions 是 flex: none（按内容取 224），railScroll 是
+   flex: 1 1 auto ⇒ 只剩 352-224-间距 ≈ 100px，供应商按钮被压进 100px 窗口里
+   横向溢出 5394px，用户只能看到最左半截（截图里「渠道」缺字就是这么来的）。
+
+   正确布局：两行。
+     第一行 = .dim-jh-railScroll（供应商，独占整宽、横向滚动）
+     第二行 = .dim-jh-railActions（操作按钮，独占整宽、均分）
+   做法：把 rail 的 flex-direction 从 row 改回 column，再让两者各自 flex: none
+   但宽度铺满。这样供应商条拿满 332px（不是 100px），能看到 2~3 个按钮，
+   其余横向滑动。
+
+   ⚠️ 不要靠「给 railScroll 加 min-width」硬撑 —— 那会让 railActions 被挤出
+   容器、溢出到屏幕外（它 overflow: visible）。行方向才是根因。 */
+@media (max-width: 720px) {
+  .dim-jh-rail {
+    /* 行 → 列：供应商条与操作行各占一整行 */
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .dim-jh-railScroll {
+    /* 独占整行宽度（原来是 1 1 auto 被 railActions 挤到 100px） */
+    flex: none;
+    width: 100%;
+    /* 高度收紧，别把两行撑太高 */
+    align-items: center;
+  }
+  .dim-jh-railActions {
+    /* 操作行也不再抢横向空间：整行铺开、按钮均分 */
+    flex: none;
+    width: 100%;
+    gap: 6px;
+  }
+  /* 操作行按钮在整行里均分，触摸目标给足 */
+  .dim-jh-railActions > .dim-jh-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    padding: 8px 4px;
+    line-height: 18px;
+  }
+}
