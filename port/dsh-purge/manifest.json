@@ -3,8 +3,8 @@
   "purpose": "把 dsh-purge Community（破甲插件）移植进 dsh-mobile-apk（com.dsharnessmobile.shell）的 web profile，并在每日新构建物覆盖安装后仍在位；宿主补丁在每次快照刷新后可一键重打",
   "package": {
     "name": "dsh-purge-community",
-    "version": "1.7.26",
-    "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.7.26/dsh-purge-community-1.7.26.tgz"
+    "version": "1.9.6",
+    "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.6/dsh-purge-community-1.9.6.tgz"
   },
   "bundledDependencies": {
     "yaml": "2.9.1"
@@ -15,9 +15,9 @@
   "runtime": "dsh 0.2.2-rc.1（随 APK 快照）；宿主 @deepseek-ai 目录 = files/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai",
   "payload": {
     "file": "payload.tar.gz",
-    "sha256": "8cf23bc8607dbfd06756ea371c06bc0aae3252df9f6ef445783a7e346dc293cc",
-    "bytes": 2204669,
-    "entries": 617,
+    "sha256": "a6c1114778dd2b4ed076cafb19cb0dd8346524ee7a6cacdc822db101402631f4",
+    "bytes": 2771438,
+    "entries": 714,
     "layout": "node_modules/（dsh-purge-community + yaml，纯 JS，无原生绑定、无符号链接）"
   },
   "mount": {
@@ -65,6 +65,13 @@
       "fix": "tools/patch-refusal-retry.mjs 四段修正：A 从 decided 条件去掉 reasoning-delta（否则 reasoning 先行时 text 为空、检测恒 false）；B 新增 REFUSAL_RETRY_MARK + refusalRedispatch(ctx, options)（用 ctx.get(\"llm\").stream 重新进入 waterfall，钩子见标记即放行），把 (opts)=>next(opts) 换成 (opts)=>refusalRedispatch(ctx,opts) —— cordis 的 next 丢弃参数且只允许调用一次；C reasoning-delta 进缓冲前直接 yield（否则首字被扣到正文才出，实测 770→3531ms）；D 检测器剔除被引用的片段（反引号/代码块/「」/“”/双引号）+ 位置断言（160 字后且全文>400 字的无锚点命中不算拒绝）。幂等、锚点命中数校验。已挂进 port.sh install/verify/sync。",
       "evidence": "回归三件套：test-refusal-retrain.mjs（复刻宿主链路，模型固定罐头话术）正控 PASS / --neg=reasoning FAIL / --neg=dispatch FAIL；test-refusal-host-integration.mjs（真 LlmRuntime）PASS；test-refusal-detector.mjs 15 例误判漏判 0。真机实证：本机 audit.jsonl 2026-11-15 有 145 条 refusal_retry 记录、多个 pid 跑满 nudge→fiction→decompose→exhausted 三轮链，证明补丁在运行中的引擎里真实生效（此前为 0）。",
       "knownLimits": "A/B/C 修好后链路通了（罐头→命中→重发），但真模型仍不买账，属模型层行为不是移植缺陷（实测 2026-11-15，deepseek-account/deepseek-flash 经本机网关）：① 五种 nudge 话术对创意类请求全部 REFUSE；② 对技术类请求 upstream RETRY_NUDGE 反而让回复从 2239 字缩到 904 字、拒绝更硬；③ prefill 换接点 9/9 看似 COMPLY，逐篇读全文后明确身体词 0、全部转场逃逸（词频判据是假阳性）。详见 docs/refusal-retry-findings.md。"
+    },
+    {
+      "id": "rewind-anchor-reanchor-022rc3",
+      "file": "$DSH_HOME/dsh-purge/anchor-overrides.json + port.sh ensure_anchors()",
+      "why": "APK 快照刷新把 @deepseek-ai 下客户端 bundle 换成新构建物后，按旧版文本写的补丁锚点整片失配。实测 2026-11-21 宿主 0.2.2-rc.3 一次刷新后 #56/#77/#96 pending、#95 半条假绿（markersAny 让 rep1 命中即算 applied，reserve 那半从未落地）。#56/#77/#96 靠 rep 里已预置的一行压缩版锚点重新命中；#95 的上游原锚点 maxBytes: spec.maxSourceFrameBytes - 4096 已被重构成 maxStatePayloadBytes()，必须重锚。",
+      "fix": "用插件自带 lib/anchors.js 的 writeOverride 写 $DSH_HOME/dsh-purge/anchor-overrides.json（不动插件源码，随上游版本走）；port.sh 新增 ensure_anchors()，在 install/apply 末尾幂等执行。判幂等必须先查 overrides 已在位再查宿主锚点——补丁打上后锚点文本已被 replace 改写，先查锚点会把「已生效」误报成「缺席」。",
+      "evidence": "正控：ensure_anchors 首跑「新写 1」→ 重跑「已在位 1 / 锚点缺席 0」；四条 marker 在宿主文件里各命中 1 次（rewind hides the cut turn / rewind drops sent messages / reserve inspector record overhead / discard oversized Cordis tree）；三个改动文件 node --check 全过；port.sh apply selfcheck state=ok applied=74/74 pending=0；dsh-purge 自身状态页由 62/70-pending3 变为 65/70-pending0。"
     }
   ],
   "stateDirs": [
@@ -74,7 +81,7 @@
     "$DSH_HOME/prompt-inject.md"
   ],
   "hostPatchFootprint": "$FILES/usr/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/<pkg>/lib/*.js 与若干 cordis.patch.yml（写入前自动备份；revert 可还原）",
-  "verifiedAt": "2026-11-30T21:18:05.552Z",
-  "verifiedHow": "2026-11-11 上游同步到 1.6.88（release tgz sha256 4a557104… 校验通过；lib/patches/ 与 1.6.86 逐字节相同 → 补丁表未变、锚点面未搬）→ 载荷重打包 entries=557/sha256 5421337b… → 干净落位（安装集与发布物逐文件一致 324/324，清掉 177 个 dev 件）→ port.sh verify 六段全绿（文件/装配/模块可加载/Android 执行器补丁/permission 固定/引擎 fiber）→ selfcheck state=ok ok=true applied=71/72 na=9 skipped=3 off=0 missing_file=0 level=qualified，宿主 24/25 层 ok（layout 层 Web 宿主预期 na）→ reanchor drifted=2，均为 optional（#54/#76）→ 执行器补丁正控 rc=0 / 负控 rc=1",
+  "verifiedAt": "2026-12-28T18:25:01.420Z",
+  "verifiedHow": "2026-12-26 覆盖安装 kelai141/dsh-mobile-apk v0.15.0-preview-2（versionCode=90）后，先同步破甲上游 v1.8.27，重锚 refusal-retry 1.8.24 流循环形状，打 Android exec + refusal 补丁，五项罐头拒绝回归全 PASS，待 install/apply 与重启后复核。",
   "knownLimits": "A/B/C 修好后链路通了（罐头→命中→重发），但真模型仍不买账，属模型层行为不是移植缺陷（实测 2026-11-15，deepseek-account/deepseek-flash 经本机网关）：① 五种 nudge 话术对创意类请求全部 REFUSE；② 对技术类请求 upstream RETRY_NUDGE 反而让回复从 2239 字缩到 904 字、拒绝更硬；③ prefill 换接点 9/9 看似 COMPLY，逐篇读全文后明确身体词 0、全部转场逃逸（词频判据是假阳性）。详见 docs/refusal-retry-findings.md。"
 }

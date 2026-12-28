@@ -3,10 +3,11 @@
   "purpose": "把 Jet Hub（dsh-providers-hub）移植进 dsh-mobile-apk，并保证每日新构建物覆盖安装后仍在位",
   "package": {
     "name": "dsh-providers-hub",
-    "version": "2.48.261208",
-    "integrity": "sha512-t3tOymIQnhAaC7bv2HP5+hlI1Q2FaEzeDDzkcTaNFiFOmw6JsKYXxf1z94d0O+uty+OF84lvNiVAL5Ri6CUUrw==",
-    "source": "https://registry.npmjs.org/dsh-providers-hub/-/dsh-providers-hub-2.48.261208.tgz",
-    "engines": "^22.19.0 || >=24.0.0"
+    "version": "2.67.261228",
+    "integrity": "sha512-21C65g6+KqyvgBbmfqT/X8jCkBnW9By/js5DRTktKuKdAwDRIe8Vg1kDf24rJLz1e5TOGqqx0+mxCTiqXb0/Dg==",
+    "source": "https://registry.npmjs.org/dsh-providers-hub/-/dsh-providers-hub-2.67.261228.tgz",
+    "engines": "^22.19.0 || >=24.0.0",
+    "shasum": "c8574523479e04d2c640e041bf09bc30956e31b1"
   },
   "bundledDependencies": {
     "jose": "6.2.17",
@@ -18,17 +19,17 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
-    "@deepseek-ai/dsh-llm": "^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.2.2-rc.1",
-    "@deepseek-ai/dsh-commands": "^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.2.2-rc.1",
-    "@deepseek-ai/dsh-credentials": "^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.2.2-rc.1",
-    "@deepseek-ai/schemastery": "^3.18.4"
+    "@deepseek-ai/dsh-llm": "^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-alpha.1",
+    "@deepseek-ai/schemastery": "^3.18.4",
+    "@deepseek-ai/dsh-commands": "^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-alpha.1",
+    "@deepseek-ai/dsh-credentials": "^0.1.2-rc.1 || ^0.1.7-rc.2 || ^0.2.0-rc.1 || ^0.2.1-rc.2 || ^0.2.2-rc.1 || ^0.3.0-rc.1 || ^0.4.0-alpha.1"
   },
-  "runtime": "dsh 0.2.2-rc.1（随 APK 快照）",
+  "runtime": "dsh 0.4.0-rc.1（随 APK 快照）",
   "payload": {
     "file": "payload.tar.gz",
-    "sha256": "d546fd386b6d24c0b2fa772c7a98745a3b8431a906727d6305dfd88ccaa92888",
-    "bytes": 11615316,
-    "files": 1754,
+    "sha256": "42e56e6ff6eb1d3ceb78353518f28579140d8e8b01fa1bd7a54e9e1d5623ea4f",
+    "bytes": 12377965,
+    "files": 1918,
     "layout": "node_modules/"
   },
   "mount": {
@@ -54,7 +55,7 @@
     ],
     "fix": "各包自己的 port 脚本按自身 manifest 调 lockfix.mjs（用法同本 kit）；未补前 verify 第 8 段会持续 WARN"
   },
-  "verifiedAt": "2026-12-09T10:19:56.672Z",
+  "verifiedAt": "2026-12-28T18:17:09.543Z",
   "androidFixes": [
     {
       "id": "mobile-ui-overlay",

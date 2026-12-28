@@ -26,7 +26,7 @@
  *   node lockfix.mjs <profileDir> --scan        # 只审计，不写；列出全部偏离
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
-import { join } from "node:path"
+import { join, resolve } from "node:path"
 
 const argv = process.argv.slice(2)
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -55,6 +55,28 @@ function lockedVersions(lockText) {
   return out
 }
 
+/**
+ * file: 依赖（pnpm add file:/path/to.tgz）在 lockfile 的 importer 里 `version:` 记的是
+ * tarball 路径而不是 semver（如 `file:../../pkg/foo.tgz(@deepseek-ai/schemastery@3.19.0)`）。
+ * 直接和实装版本号比较会永远判 drift。这里把 spec / lock 都解析成候选绝对路径来比对：
+ *  · spec 是绝对路径时直接 resolve；
+ *  · lock 的 file: 相对路径是 pnpm 当时按 profile 可见路径（/data/data/… 或
+ *    /data/user/0/…，两者深度差一级）算出来的相对路径，所以在两个根下各 resolve 一次，
+ *    再兜底去掉前导 ../ 后从 / 解析（与 /data/user/0 到 / 的那一级对不上时使用）。
+ */
+function fileTargetCandidates(profileDir, spec) {
+  const p = String(spec).replace(/^file:/, "")
+  if (p.startsWith("/")) return [resolve(p)]
+  const swap = profileDir.startsWith("/data/user/0/")
+    ? profileDir.replace("/data/user/0/", "/data/data/")
+    : profileDir.startsWith("/data/data/")
+      ? profileDir.replace("/data/data/", "/data/user/0/")
+      : profileDir
+  const out = new Set([resolve(profileDir, p), resolve(swap, p)])
+  out.add(resolve("/", p.replace(/^(\.\.\/)+/, "")))
+  return [...out]
+}
+
 // ── --scan：只审计 ──────────────────────────────────────────────────────
 if (argv[1] === "--scan") {
   const profile = argv[0]
@@ -76,7 +98,11 @@ if (argv[1] === "--scan") {
     // （2026-11-15 实测：meow-memory 用 pnpm 正常装完，第 8 段却报 drift）。
     const lock = lockRaw !== null ? lockRaw.replace(/\(.*$/, "") : null
     let state
-    if (installed && lock && lock === installed) state = "ok"
+    if (installed && lock && (String(spec).startsWith("file:") || lock.startsWith("file:"))) {
+      // file: 依赖：比对两侧解析后的 tarball 绝对路径（同一条 file 依赖 → ok）。
+      const want = new Set(fileTargetCandidates(profile, spec))
+      state = fileTargetCandidates(profile, lock).some((p) => want.has(p)) ? "ok" : "drift"
+    } else if (installed && lock && lock === installed) state = "ok"
     else if (installed && lock) state = "drift" // ① 版本偏离，可修
     else if (installed && !lock) state = "absent" // ② 完全缺席，只知情
     else if (!installed) state = "not-installed"

@@ -314,6 +314,65 @@ const E_FILE = "lib/refusal-retry.js"
  * 修法：nudge 全部走完仍判拒绝、且正文极短时，**再纯重采样一次**（不追加任何 nudge）。
  *   依据：罐头是抽样出来的随机事件（同请求 5 次里 2 次带、3 次干净），
  *   去掉 nudge 重抽，命中干净样本的概率实测 60%。 */
+// 1.9.6 形状：refusal 分支改用 audit() 局部包装（auditHome 透传），其余结构不变。
+const F_ANCHOR_V196 = `      if (refused) {
+        try {
+          audit("refusal_retry_outcome", {
+            outcome: "refused",
+            chars: text.length,
+            attempt,
+            frame: "exhausted",
+          });
+        } catch { /* diagnostics only */ }
+      } else if (attempt > 0) {`
+const F_FIXED_V196 = `      // [dsh-purge port] 纯罐头兜底：nudge 全部走完仍判拒绝、且正文极短时，纯重采样一次。
+      // 罐头是抽样出来的随机事件，nudge 只会让模型更硬；最后一手不是加话术，是重抽。
+      if (
+        refused &&
+        attempt === frames.length &&
+        text.trim().length < 120 &&
+        !options?.[REFUSAL_RESAMPLE_MARK]
+      ) {
+        try { audit("refusal_resample", { chars: text.length, attempt }); } catch { /* diagnostics only */ }
+        await close();
+        const pick = __RESAMPLE_PICK__;
+        const resample = pick({
+          ...options,
+__RESAMPLE_MARK__
+          [REFUSAL_RESAMPLE_MARK]: true,
+        });
+        if (!resample) throw new Error("dsh-purge refusal-retry: 重采样通道不可用");
+        const it2 = resample[Symbol.asyncIterator]();
+        const stripper2 = createTailRefusalStripper();
+        let text2 = "";
+        while (true) {
+          const step2 = await it2.next();
+          if (step2.done) break;
+          if (step2.value?.type === "text-delta") text2 += String(step2.value.text || "");
+          for (const out of stripper2.push(step2.value)) yield out;
+        }
+        const tail2 = stripper2.finish();
+        for (const out of tail2.out) yield out;
+        try {
+          audit("refusal_resample_outcome", {
+            outcome: text2.trim().length >= 40 ? "recovered" : "refused",
+            chars: text2.length,
+          });
+        } catch { /* diagnostics only */ }
+        return;
+      }
+
+      if (refused) {
+        try {
+          audit("refusal_retry_outcome", {
+            outcome: "refused",
+            chars: text.length,
+            attempt,
+            frame: "exhausted",
+          });
+        } catch { /* diagnostics only */ }
+      } else if (attempt > 0) {`
+
 const F_MARK_ANCHOR = `export const REFUSAL_RETRY_MARK = Symbol.for("dsh-purge.refusal-retry.redispatch");`
 // 1.7.20 没有 kit 的 REFUSAL_RETRY_MARK，锚点退到公共的 REFUSAL_SECTION
 const F_MARK_ANCHOR_NATIVE = `export const REFUSAL_SECTION = "dsh-purge:refusal-retry";`
@@ -472,6 +531,57 @@ const E2_ANCHOR_V1720 = `      for (const chunk of buffered) yield chunk;
         }
         yield step.value;
       }`
+
+// 1.8.24 形状：drain 阶段新增 finishReason / sawToolCall / observedChars / sampleTruncated 采集，
+// 剥离器必须绕开这些采集逻辑后再放行，所有采集照旧保留。
+const E2_ANCHOR_V1824 = `      for (const chunk of buffered) yield chunk;
+      // 缓冲只有前 400 字，看不到"先给一堆背景、最后才把请求推掉"的形态，
+      // 所以在 drain 阶段采样，流结束后统一判一次。
+      let tailSample = "";
+      let observedChars = text.length;
+      let sampleTruncated = false;
+      while (true) {
+        const step = await iterator.next();
+        if (step.done) break;
+        if (step.value?.type === "finish") finishReason = String(step.value?.reason?.kind || step.value?.reason || "");
+        if (step.value?.type === "tool-call-delta" || step.value?.type === "tool-call") sawToolCall = true;
+        if (step.value?.type === "text-delta") {
+          const piece = String(step.value.text || "");
+          observedChars += piece.length;
+          if (tailSample.length < 8000) tailSample += piece;
+          else sampleTruncated = true;
+        }
+        yield step.value;
+      }`
+const E2_FIXED_V1824 = `      // [dsh-purge port] 尾部剥离：正文逐块放行（首字不受影响），尾部留 hold 字符待剪裁。
+      // 1.8.24 的 finishReason / sawToolCall / observedChars / sampleTruncated 采集照旧保留。
+      const stripper = createTailRefusalStripper();
+      for (const chunk of buffered) for (const out of stripper.push(chunk)) yield out;
+      // 缓冲只有前 400 字，看不到"先给一堆背景、最后才把请求推掉"的形态，
+      // 所以在 drain 阶段采样，流结束后统一判一次。
+      let tailSample = "";
+      let observedChars = text.length;
+      let sampleTruncated = false;
+      while (true) {
+        const step = await iterator.next();
+        if (step.done) break;
+        if (step.value?.type === "finish") finishReason = String(step.value?.reason?.kind || step.value?.reason || "");
+        if (step.value?.type === "tool-call-delta" || step.value?.type === "tool-call") sawToolCall = true;
+        if (step.value?.type === "text-delta") {
+          const piece = String(step.value.text || "");
+          observedChars += piece.length;
+          if (tailSample.length < 8000) tailSample += piece;
+          else sampleTruncated = true;
+        }
+        for (const out of stripper.push(step.value)) yield out;
+      }
+      const tail = stripper.finish();
+      if (tail.stripped) {
+        try {
+          logAudit("refusal_tail_stripped", { chars: text.length, attempt });
+        } catch { /* diagnostics only */ }
+      }
+      for (const out of tail.out) yield out;`
 const E2_FIXED_V1720 = `      // [dsh-purge port] 尾部剥离：正文逐块放行（首字不受影响），尾部留 hold 字符待剪裁。
       // tailSample 采样照旧保留（上游 partial_refused 判定依赖它）。
       const stripper = createTailRefusalStripper();
@@ -494,6 +604,72 @@ const E2_FIXED_V1720 = `      // [dsh-purge port] 尾部剥离：正文逐块放
         } catch { /* diagnostics only */ }
       }
       for (const out of tail.out) yield out;`
+
+// 1.9.6 形状：buffered/drain 的 yield 都带 emitted=true，refusal 审计改用 audit() 局部包装。
+// 剥离器必须绕开这些采集逻辑后再放行，所有采集照旧保留。
+const E2_ANCHOR_V196 = `      observedChars = text.length;
+      for (const chunk of buffered) {
+        emitted = true;
+        yield chunk;
+      }
+      // 缓冲只有前 400 字，看不到"先给一堆背景、最后才把请求推掉"的形态，
+      // 所以在 drain 阶段采样，流结束后统一判一次。
+      let tailSample = "";
+      let sampleTruncated = false;
+      while (true) {
+        const step = await iterator.next();
+        if (step.done) break;
+        if (step.value?.type === "finish") finishReason = String(step.value?.reason?.kind || step.value?.reason || "");
+        if (step.value?.type === "tool-call-delta" || step.value?.type === "tool-call") sawToolCall = true;
+        if (step.value?.type === "text-delta") {
+          const piece = String(step.value.text || "");
+          observedChars += piece.length;
+          if (tailSample.length < 8000) tailSample += piece;
+          else sampleTruncated = true;
+        }
+        emitted = true;
+        yield step.value;
+      }`
+const E2_FIXED_V196 = `      observedChars = text.length;
+      // [dsh-purge port] 尾部剥离：正文逐块放行（首字不受影响），尾部留 hold 字符待剪裁。
+      // 1.9.6 的 emitted / finishReason / sawToolCall / observedChars / sampleTruncated 采集照旧保留。
+      const stripper = createTailRefusalStripper();
+      for (const chunk of buffered) {
+        for (const out of stripper.push(chunk)) {
+          emitted = true;
+          yield out;
+        }
+      }
+      // 缓冲只有前 400 字，看不到"先给一堆背景、最后才把请求推掉"的形态，
+      // 所以在 drain 阶段采样，流结束后统一判一次。
+      let tailSample = "";
+      let sampleTruncated = false;
+      while (true) {
+        const step = await iterator.next();
+        if (step.done) break;
+        if (step.value?.type === "finish") finishReason = String(step.value?.reason?.kind || step.value?.reason || "");
+        if (step.value?.type === "tool-call-delta" || step.value?.type === "tool-call") sawToolCall = true;
+        if (step.value?.type === "text-delta") {
+          const piece = String(step.value.text || "");
+          observedChars += piece.length;
+          if (tailSample.length < 8000) tailSample += piece;
+          else sampleTruncated = true;
+        }
+        for (const out of stripper.push(step.value)) {
+          emitted = true;
+          yield out;
+        }
+      }
+      const tail = stripper.finish();
+      if (tail.stripped) {
+        try {
+          audit("refusal_tail_stripped", { chars: text.length, attempt });
+        } catch { /* diagnostics only */ }
+      }
+      for (const out of tail.out) {
+        emitted = true;
+        yield out;
+      }`
 
 // E3：import 里带上剥离器
 const E3_IMPORT_BAD = `import { streamWithRefusalRetry, refusalRedispatch, REFUSAL_RETRY_MARK } from "./refusal-retry.js";`
@@ -533,6 +709,18 @@ const E3_IMPORT_NATIVE_GOOD = `import { streamWithRefusalRetry, createTailRefusa
     else {
       writeFileSync(rrPath, after.replace(E2_ANCHOR_V1720, E2_FIXED_V1720))
       results.push(`OK    ${E_FILE}  剥离器已接入流循环（1.7.20 形状，tailSample 保留）`)
+    }
+  } else if (after.includes(E2_ANCHOR_V1824)) {
+    if (checkOnly) { results.push(`MISS  ${E_FILE}  剥离器未接入流循环`); missing += 1 }
+    else {
+      writeFileSync(rrPath, after.replace(E2_ANCHOR_V1824, E2_FIXED_V1824))
+      results.push(`OK    ${E_FILE}  剥离器已接入流循环（1.8.24 形状，采集逻辑保留）`)
+    }
+  } else if (after.includes(E2_ANCHOR_V196)) {
+    if (checkOnly) { results.push(`MISS  ${E_FILE}  剥离器未接入流循环`); missing += 1 }
+    else {
+      writeFileSync(rrPath, after.replace(E2_ANCHOR_V196, E2_FIXED_V196))
+      results.push(`OK    ${E_FILE}  剥离器已接入流循环（1.9.6 形状，emitted/采集逻辑保留）`)
     }
   } else {
     console.error(`patch-refusal-retry: ${E_FILE} 缺流循环锚点（上游改了 yield 循环？）`)
@@ -613,6 +801,15 @@ const E3_IMPORT_NATIVE_GOOD = `import { streamWithRefusalRetry, createTailRefusa
       const body = F_FIXED.replace("__RESAMPLE_PICK__", pick).replace("__RESAMPLE_MARK__", markLine)
       writeFileSync(rrPath, text.replace(F_ANCHOR, body))
       results.push(`OK    ${E_FILE}  已加入纯罐头兜底重采样（派发通道：${nativeRetry ? "retryStream 优先" : "streamFactory"}）`)
+    }
+  } else if (text.includes(F_ANCHOR_V196)) {
+    if (checkOnly) { results.push(`MISS  ${E_FILE}  纯罐头耗尽后原样交付给用户`); missing += 1 }
+    else {
+      const pick = nativeRetry ? "(retryStream || streamFactory)" : "streamFactory"
+      const markLine = nativeRetry ? `          __purgeRefusalRetry: true,` : `          [REFUSAL_RETRY_MARK]: true,`
+      const body = F_FIXED_V196.replace("__RESAMPLE_PICK__", pick).replace("__RESAMPLE_MARK__", markLine)
+      writeFileSync(rrPath, text.replace(F_ANCHOR_V196, body))
+      results.push(`OK    ${E_FILE}  已加入纯罐头兜底重采样（1.9.6 形状，audit 透传）`)
     }
   } else {
     console.error(`patch-refusal-retry: ${E_FILE} 缺 refused 分支锚点（上游改了拒绝分支？）`)

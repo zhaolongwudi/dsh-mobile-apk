@@ -28,6 +28,18 @@ HOME_DIR=$FILES/home
 DSH_HOME=${DSH_HOME:-$HOME_DIR/.dsh}
 PROFILE=$DSH_HOME/profiles/web
 NODE=${NODE:-$FILES/usr/bin/node}
+# 0.15.0-preview-2 起快照把 node 放在 /data/user/0/.../files/usr/bin/node，
+# 而 /data/data/... 路径在 FUSE 挂载切换后可能不可见；取当前可见且可执行的一个。
+if [ -z "${NODE:-}" ] && [ ! -x "$NODE" ]; then
+  ALT=$HOME_DIR/../usr/bin/node
+  [ -x "$ALT" ] && NODE=$ALT
+fi
+# 给 node 脚本传一个「调用方目录可见」的绝对路径，避免 node realpath 找不到 /storage/emulated。
+NODE_CALL=$NODE
+case "$NODE" in
+  /data/data/*) [ -x "${NODE/\/data\/data\//\/data\/user\/0\/}" ] && NODE_CALL=${NODE/\/data\/data\//\/data\/user\/0\/} ;;
+  /data/user/0/*) [ -x "${NODE/\/data\/user\/0\//\/data\/data\//}" ] && NODE_CALL=${NODE/\/data\/user\/0\//\/data\/data\//} ;;
+esac
 PKG=dsh-purge-community
 MANIFEST=$SELF/manifest.json
 STATE=$DSH_HOME/purge-port-state.json
@@ -153,6 +165,55 @@ EOF
   say "  ✓ 已写入 permission 固定（备份 $file.purge-port.bak）"
 }
 
+# ---------------------------------------------------------------------------
+# 重锚覆盖（2026-11-21 加，宿主 0.2.2-rc.3 实证）
+#
+# 现象：APK 快照刷新把 @deepseek-ai/dsh-experimental-inspector 等文件换成新构建物后，
+# 插件补丁表里按旧版文本写的锚点打不中 → 状态页出现 pending，功能静默失效。
+#   实测三条：patch #56/#77（dsh-client-ui-conversation/lib/client.js 被压成一行，
+#             旧的多行缩进 pattern 全部失配）、#96（同上）、
+#             #95（上游把 maxBytes: spec.maxSourceFrameBytes - 4096 重构为
+#             maxStatePayloadBytes()，预留挪到命名常量返回行）。
+# 其中 #95 尤其隐蔽：markersAny=true 让它靠 rep1 命中就算 applied，reserve 那半条
+# 一直没落地，状态页还是绿的 —— 这叫假绿，必须靠重锚补上。
+#
+# 插件自带这套机制（lib/anchors.js + $DSH_HOME/dsh-purge/anchor-overrides.json），
+# 覆盖在 apply 时叠加到补丁表上，**不动插件源码**，因此能跟着上游版本走。
+# 本函数把已知漂移的锚点幂等写进该文件：宿主再刷新后 apply 会自动用新锚点重打。
+ensure_anchors() {
+  [ -f "$PROFILE/node_modules/$PKG/lib/anchors.js" ] || { say "  - 插件未落位，跳过重锚"; return 0; }
+  "$NODE" --input-type=module -e '
+    const [plugin, host] = process.argv.slice(1);
+    const { writeOverride, readOverrides } = await import(plugin + "/lib/anchors.js");
+    const fs = await import("node:fs");
+    const home = process.env.DSH_HOME;
+    // 每条 = {id, index, file, anchor, replace, note}；anchor 必须在当前宿主里存在才写。
+    const KNOWN = [
+      { id: 95, index: 0,
+        file: "dsh-experimental-inspector/lib/index.js",
+        anchor: "return maxFrameBytes - SOURCE_FRAME_OVERHEAD_BYTES - STATE_RECORD_OVERHEAD_BYTES;\n",
+        replace: "return maxFrameBytes - SOURCE_FRAME_OVERHEAD_BYTES - STATE_RECORD_OVERHEAD_BYTES - 1024 /* [dsh-purge] reserve inspector record overhead */;\n",
+        note: "0.2.2-rc.3 把 maxBytes: spec.maxSourceFrameBytes - 4096 重构为 maxStatePayloadBytes()" },
+    ];
+    const have = readOverrides(home);
+    let wrote = 0, skipped = 0, missing = 0;
+    for (const k of KNOWN) {
+      // 顺序很重要：先看覆盖是否已在位。补丁打上之后锚点文本会被 replace 改写，
+      // 再拿原锚点去宿主里找必然落空；若先判锚点就会把「已生效」误报成「锚点缺席」。
+      const cur = have[String(k.id)]?.[String(k.index)];
+      if (cur && cur.pattern === k.anchor) { skipped++; continue; }
+      const fp = host + "/" + k.file;
+      let text = "";
+      try { text = fs.readFileSync(fp, "utf8"); } catch { missing++; continue; }
+      if (text.includes(k.anchor)) {
+        writeOverride(home, k.id, k.index, k.anchor, { replace: k.replace, host: "0.2.2-rc.3", note: k.note });
+        wrote++;
+      } else { missing++; }
+    }
+    console.log("  - 重锚：新写 " + wrote + " / 已在位 " + skipped + " / 锚点缺席 " + missing);
+  ' "$PROFILE/node_modules/$PKG" "$(host_base 2>/dev/null || echo /nonexistent)" 2>&1 || say "  ! 重锚写入失败（不影响其他步骤）"
+}
+
 cmd_pin() { need_runtime; say "== permission 预设固定 =="; ensure_pin; }
 
 cmd_status() {
@@ -248,7 +309,7 @@ cmd_install() {
   # `linker64 <js>` → "expected absolute path" / "bad ELF magic"。帧内修不了上游源码，
   # 所以在**载荷落盘后**按固定锚点打一层可重入补丁（见 tools/patch-android-exec.mjs）。
   if [ -f "$SELF/tools/patch-android-exec.mjs" ]; then
-    "$NODE" "$SELF/tools/patch-android-exec.mjs" "$PROFILE/node_modules/$PKG" --node "$NODE" || \
+    "$NODE_CALL" "$SELF/tools/patch-android-exec.mjs" "$PROFILE/node_modules/$PKG" --node "$NODE" || \
       die "Android 执行器补丁未打上（插件内部 spawn 会崩）"
   else
     say "  - 缺 tools/patch-android-exec.mjs，跳过"
@@ -260,8 +321,16 @@ cmd_install() {
   #     第二次调用抛 "next() called multiple times"。
   # 见 tools/patch-refusal-retry.mjs 头注（含实测证据与正控/负控）。
   if [ -f "$SELF/tools/patch-refusal-retry.mjs" ]; then
-    "$NODE" "$SELF/tools/patch-refusal-retry.mjs" "$PROFILE/node_modules/$PKG" || \
+    "$NODE_CALL" "$SELF/tools/patch-refusal-retry.mjs" "$PROFILE/node_modules/$PKG" || \
       die "refusal-retry 修正未打上（上游形状变了？看 tools/patch-refusal-retry.mjs）"
+  fi
+
+  # 宿主 0.4 兼容：conversation-client 改为 surfaceOp 原生投影后，上游旧的
+  # #56/#77（旧 rewind 标记链锚点）在新宿主无锚点可打，需让状态机按正证据记为 na，
+  # 否则 selfcheck「回退不残留」层判 broken。见 tools/patch-host-compat.mjs 头注。
+  if [ -f "$SELF/tools/patch-host-compat.mjs" ]; then
+    "$NODE_CALL" "$SELF/tools/patch-host-compat.mjs" "$PROFILE/node_modules/$PKG" || \
+      die "host-compat 修正未打上（core.js sessionPatchDisposition 锚点变了？看 tools/patch-host-compat.mjs）"
   fi
 
   "$NODE" -e '
@@ -284,6 +353,9 @@ cmd_install() {
 
   say "== permission 预设固定 =="
   ensure_pin
+
+  say "== 重锚覆盖 =="
+  ensure_anchors
 
   say ""
   say "下一步：bash \"$SELF/port.sh\" verify ；再到设置面板里点「应用」或跑 bash \"$SELF/port.sh\" apply 打宿主补丁。"
@@ -326,6 +398,8 @@ cmd_apply() {
   fi
   say "== permission 预设固定 =="
   ensure_pin
+  say "== 重锚覆盖 =="
+  ensure_anchors
   say ""
   say "补丁已写入磁盘，自检通过；重启 dsh（或点面板「应用」后的提示）后完全生效。"
 }
@@ -402,23 +476,23 @@ cmd_verify() {
     say "  PASS  import('$PKG') 成功"
   else say "  FAIL  模块导入失败："; sed 's/^/        /' "$DSH_HOME/port-backup/.purge-import.err" | head -8; fail=1; fi
   if [ -f "$SELF/tools/patch-android-exec.mjs" ]; then
-    if "$NODE" "$SELF/tools/patch-android-exec.mjs" "$PROFILE/node_modules/$PKG" --node "$NODE" --check >/dev/null 2>&1; then
+    if "$NODE_CALL" "$SELF/tools/patch-android-exec.mjs" "$PROFILE/node_modules/$PKG" --node "$NODE" --check >/dev/null 2>&1; then
       say "  PASS  Android 执行器补丁在位（4 个文件 6 处 spawn 已改写）"
     else
       say "  FAIL  Android 执行器补丁缺失/漂移 → 面板「重启/回滚」与演练台会崩（跑 install 重打）"; fail=1
     fi
   fi
   if [ -f "$SELF/tools/patch-refusal-retry.mjs" ]; then
-    if "$NODE" "$SELF/tools/patch-refusal-retry.mjs" "$PROFILE/node_modules/$PKG" --check >/dev/null 2>&1; then
+    if "$NODE_CALL" "$SELF/tools/patch-refusal-retry.mjs" "$PROFILE/node_modules/$PKG" --check >/dev/null 2>&1; then
       say "  PASS  refusal-retry 修正 A/B/C 都在位（reasoning 不决策 + 重试重新派发 + reasoning 即时放行）"
       if [ -f "$SELF/tools/test-refusal-retrain.mjs" ]; then
-        if "$NODE" "$SELF/tools/test-refusal-retrain.mjs" "$PROFILE/node_modules/$PKG" >/dev/null 2>&1; then
+        if "$NODE_CALL" "$SELF/tools/test-refusal-retrain.mjs" "$PROFILE/node_modules/$PKG" >/dev/null 2>&1; then
           say "  PASS  罐头拒绝回归：正控 PASS（nudge 已进入第 2 次出站请求）"
         else
           say "  FAIL  罐头拒绝回归正控不过 → 重试链没跑通（跑 install 重打）"; fail=1
         fi
         # 负控退出码 = 「是否如预期」：rc=0 表示上游形状确实跑不通（判据有效）。
-        if "$NODE" "$SELF/tools/test-refusal-retrain.mjs" "$PROFILE/node_modules/$PKG" --neg=dispatch >/dev/null 2>&1; then
+        if "$NODE_CALL" "$SELF/tools/test-refusal-retrain.mjs" "$PROFILE/node_modules/$PKG" --neg=dispatch >/dev/null 2>&1; then
           say "  PASS  罐头拒绝回归：负控如期跑不通（上游形状不重试，判据有效）"
         else
           say "  FAIL  负控意外跑通 → 回归判据失效，上面的正控结论不可信"; fail=1
@@ -426,6 +500,14 @@ cmd_verify() {
       fi
     else
       say "  FAIL  refusal-retry 修正缺失 → 罐头拒绝检测到了也不重试（跑 install 重打）"; fail=1
+    fi
+  fi
+
+  if [ -f "$SELF/tools/patch-host-compat.mjs" ]; then
+    if "$NODE_CALL" "$SELF/tools/patch-host-compat.mjs" "$PROFILE/node_modules/$PKG" --check >/dev/null 2>&1; then
+      say "  PASS  host-compat 修正在位（宿主 0.4 surface 投影下旧 rewind 补丁 #56/#77 判 na）"
+    else
+      say "  FAIL  host-compat 修正缺失 → selfcheck 的「回退不残留」层会把 #56/#77 判 drifted（跑 install 重打）"; fail=1
     fi
   fi
 
@@ -439,7 +521,7 @@ cmd_verify() {
     fi
   fi
   if [ -f "$SELF/tools/test-refusal-detector.mjs" ]; then
-    if out=$("$NODE" "$SELF/tools/test-refusal-detector.mjs" "$PROFILE/node_modules/$PKG" 2>&1); then
+    if out=$("$NODE_CALL" "$SELF/tools/test-refusal-detector.mjs" "$PROFILE/node_modules/$PKG" 2>&1); then
       say "  PASS  检测器误判回归：$(printf '%s' "$out" | grep -m1 '共 ' | sed 's/^ *//')"
     else
       say "  FAIL  检测器误判回归不过（误判会丢弃已生成的正确回答）："
@@ -449,7 +531,7 @@ cmd_verify() {
   # 纯罐头兜底（整条只回一句拒稿）：尾部剥离无正文可救、nudge 只会更硬，
   # 唯一有效手段是纯重采样。这条不设关就会回到"耗尽后把罐头交给用户"。
   if [ -f "$SELF/tools/test-refusal-resample.mjs" ]; then
-    if out=$("$NODE" "$SELF/tools/test-refusal-resample.mjs" "$PROFILE/node_modules/$PKG" 2>&1); then
+    if out=$("$NODE_CALL" "$SELF/tools/test-refusal-resample.mjs" "$PROFILE/node_modules/$PKG" 2>&1); then
       say "  PASS  纯罐头兜底重采样回归：$(printf '%s' "$out" | grep -m1 '共 ' | sed 's/^ *//')"
     else
       say "  FAIL  纯罐头兜底回归不过（耗尽后罐头会被原样交付给用户）："
@@ -457,7 +539,7 @@ cmd_verify() {
     fi
   fi
   if [ -f "$SELF/tools/test-refusal-host-integration.mjs" ]; then
-    if out=$("$NODE" "$SELF/tools/test-refusal-host-integration.mjs" "$PROFILE/node_modules/$PKG" 2>&1); then
+    if out=$("$NODE_CALL" "$SELF/tools/test-refusal-host-integration.mjs" "$PROFILE/node_modules/$PKG" 2>&1); then
       say "  PASS  罐头拒绝回归（真 LlmRuntime）：$(printf '%s' "$out" | grep -m1 '带 nudge' | sed 's/^ *//')"
     else
       say "  FAIL  真 LlmRuntime 上重试链跑不通："; printf '%s\n' "$out" | sed 's/^/        /' | tail -8; fail=1
@@ -468,7 +550,7 @@ cmd_verify() {
   # 旧检测器两道结构性漏检：refusalHead 只看前 800 字、D2 位置断言把长正文里的命中判成"不是在推脱"。
   # 修法为尾部剥离（正文零损失），所以这里必须单独设关。
   if [ -f "$SELF/tools/test-refusal-tail.mjs" ]; then
-    if out=$("$NODE" "$SELF/tools/test-refusal-tail.mjs" "$PROFILE/node_modules/$PKG" 2>&1); then
+    if out=$("$NODE_CALL" "$SELF/tools/test-refusal-tail.mjs" "$PROFILE/node_modules/$PKG" 2>&1); then
       say "  PASS  尾部罐头剥离回归：$(printf '%s' "$out" | grep -m1 '共 ' | sed 's/^ *//')"
     else
       say "  FAIL  尾部罐头剥离回归不过（长正文+尾部罐头会原样显示给用户）："
@@ -604,20 +686,24 @@ cmd_sync() {
   # Android 执行器补丁要在**打包之前**落在载荷上，否则 install 之后每台机都得再打一次；
   # 这里先打一遍（幂等），install 时还会再核一次。
   if [ -f "$SELF/tools/patch-android-exec.mjs" ]; then
-    "$NODE" "$SELF/tools/patch-android-exec.mjs" "$SELF/payload/node_modules/$PKG" --node "$NODE" || \
+    "$NODE_CALL" "$SELF/tools/patch-android-exec.mjs" "$SELF/payload/node_modules/$PKG" --node "$NODE" || \
       die "Android 执行器补丁未打上（载荷里的 spawn 锚点变了？看 tools/patch-android-exec.mjs 的锚点表）"
   fi
   if [ -f "$SELF/tools/patch-refusal-retry.mjs" ]; then
-    "$NODE" "$SELF/tools/patch-refusal-retry.mjs" "$SELF/payload/node_modules/$PKG" || \
+    "$NODE_CALL" "$SELF/tools/patch-refusal-retry.mjs" "$SELF/payload/node_modules/$PKG" || \
       die "refusal-retry 修正未打上（锚点变了？看 tools/patch-refusal-retry.mjs）"
   fi
+  if [ -f "$SELF/tools/patch-host-compat.mjs" ]; then
+    "$NODE_CALL" "$SELF/tools/patch-host-compat.mjs" "$SELF/payload/node_modules/$PKG" || \
+      die "host-compat 修正未打上（core.js sessionPatchDisposition 锚点变了？看 tools/patch-host-compat.mjs）"
+  fi
   if [ -f "$SELF/tools/test-refusal-retrain.mjs" ]; then
-    "$NODE" "$SELF/tools/test-refusal-retrain.mjs" "$SELF/payload/node_modules/$PKG" >/dev/null || \
+    "$NODE_CALL" "$SELF/tools/test-refusal-retrain.mjs" "$SELF/payload/node_modules/$PKG" >/dev/null || \
       die "罐头拒绝回归正控不过（新载荷的重试链没跑通）"
-    "$NODE" "$SELF/tools/test-refusal-retrain.mjs" "$SELF/payload/node_modules/$PKG" --neg=dispatch >/dev/null || \
+    "$NODE_CALL" "$SELF/tools/test-refusal-retrain.mjs" "$SELF/payload/node_modules/$PKG" --neg=dispatch >/dev/null || \
       die "罐头拒绝回归负控判据失效（上游形状竟然跑通了，先修脚本）"
   fi
-  "$NODE" "$SELF/tools/pack-payload.mjs" > "$tmp/pack.json" || die "重打包失败"
+  "$NODE_CALL" "$SELF/tools/pack-payload.mjs" > "$tmp/pack.json" || die "重打包失败"
   cat "$tmp/pack.json"
   local newsver; newsver=$(jq_node 'console.log(require(process.argv[1]).version)' "$SELF/payload/node_modules/$PKG/package.json")
   "$NODE" -e '
